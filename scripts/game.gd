@@ -9,10 +9,11 @@ const Player := preload("res://scripts/player.gd")
 const CameraRig := preload("res://scripts/camera_rig.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sound := preload("res://scripts/audio.gd")
+const Lantern := preload("res://scripts/hanging_lantern.gd")
 
 enum State { TITLE, PLAYING, PAUSED, WON }
 
-const INTRO := "CLOUD BRIDGE CROSSING\n\nCross the hanging bridge, climb to the temple\nand strike the gong.\n\nWASD move    Mouse look    Space jump (twice to leap further)\nHold C or right mouse: horse stance against the wind\nF / left click: punch    G: kick    Shift: walk    Esc: pause\n\nPress Enter or click to begin"
+const INTRO := "CLOUD BRIDGE CROSSING\n\nCross the hanging bridge, climb to the temple\nand strike the gong.\n\nWASD move    Mouse look    Space jump (twice to leap further)\nHold C or right mouse: horse stance against the wind\nF / left click: punch    G: kick    Shift: walk    Esc: pause    M: music\n\nPress Enter or click to begin"
 
 var state := State.TITLE
 var wind_enabled := true
@@ -31,6 +32,7 @@ var _wind_dir := 1.0
 
 func _ready() -> void:
 	_setup_input()
+	Sound.ensure_buses()
 	_environment()
 	rig = CameraRig.new()
 	add_child(rig)
@@ -89,12 +91,19 @@ func _setup_input() -> void:
 func _environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "EveningSun"
-	sun.rotation_degrees = Vector3(-13, 36, 0)
-	sun.light_color = Color(1.0, 0.72, 0.52)
-	sun.light_energy = 1.35
+	sun.rotation_degrees = Vector3(-17, 118, 0)
+	sun.light_color = Color(1.0, 0.70, 0.42)
+	sun.light_energy = 2.2
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 220.0
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_max_distance = 150.0
 	add_child(sun)
+	var fill := DirectionalLight3D.new()  # cool bounce so shaded faces stay readable
+	fill.rotation_degrees = Vector3(-30, -50, 0)
+	fill.light_color = Color(0.55, 0.65, 0.9)
+	fill.light_energy = 0.35
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(fill)
 
 	var sky := Sky.new()
 	sky.sky_material = B.shader_mat("res://shaders/sky.gdshader")
@@ -102,36 +111,55 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.68
+	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 1.3
+	env.tonemap_exposure = 0.92
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.70, 0.58, 0.61)
-	env.fog_density = 0.0018
-	env.fog_sky_affect = 0.55
-	env.fog_aerial_perspective = 0.55
-	env.fog_height = 11.0
-	env.fog_height_density = 0.055
+	env.fog_light_color = Color(0.77, 0.58, 0.44)
+	env.fog_sun_scatter = 0.25
+	env.fog_density = 0.00095
+	env.fog_sky_affect = 0.1
+	env.fog_height = 9.0
+	env.fog_height_density = 0.018
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.05
 	env.ssao_enabled = true
+	env.ssao_radius = 1.6
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.14
+	env.adjustment_saturation = 1.12
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 
 func _stairs() -> void:
-	var stone := B.mat(Color("9a958a"))
-	var edge := B.mat(Color("6f6b63"))
+	var flight := Node3D.new()
+	flight.name = "Stairs"
+	add_child(flight)
+	var stone := B.stone(Color(0.85, 0.83, 0.73), 0.35, 0.1, 0.4)
+	var edge := B.stone(Color(0.62, 0.6, 0.53), 0.3, 0.1, 0.6)
 	const STEPS := 40
 	var run := (Layout.STAIR_Z0 - Layout.STAIR_Z1) / STEPS
 	for i in STEPS:
 		var z := Layout.STAIR_Z0 - run * (i + 0.5)
 		var top := Layout.stair_y(z)
-		B.box(self, Vector3(11.0, 2.0, run), Vector3(0, top - 1.0, z), stone)
-		B.box(self, Vector3(11.0, 0.06, 0.12), Vector3(0, top, z + run * 0.5), edge)
+		B.box(flight, Vector3(11.0, 2.0, run), Vector3(0, top - 1.0, z), stone)
+		B.box(flight, Vector3(11.0, 0.06, 0.12), Vector3(0, top, z + run * 0.5), edge)
 		if i % 4 == 0:
-			for x: float in [-5.3, 5.3]:
-				B.box(self, Vector3(0.4, 1.4, 0.4), Vector3(x, top + 0.7, z), edge)
+			for x: float in [-5.3, 5.3]:   # carved stone posts with lotus-bud caps
+				B.box(flight, Vector3(0.56, 0.3, 0.56), Vector3(x, top + 0.12, z), edge)
+				B.box(flight, Vector3(0.34, 1.05, 0.34), Vector3(x, top + 0.75, z), stone)
+				B.box(flight, Vector3(0.5, 0.14, 0.5), Vector3(x, top + 1.33, z), edge)
+				B.sphere(flight, 0.17, Vector3(x, top + 1.56, z), stone).scale = Vector3(1.0, 1.25, 1.0)
+	for x: float in [-5.45, 5.45]:   # sloping kerb down both flanks
+		var low := Vector3(x, Layout.NEAR_TOP + 0.05, Layout.STAIR_Z0)
+		var high := Vector3(x, Layout.TEMPLE_TOP + 0.05, Layout.STAIR_Z1)
+		var kerb := B.box(flight, Vector3(0.44, 0.34, low.distance_to(high)), (low + high) * 0.5, edge)
+		kerb.quaternion = Quaternion(Vector3.BACK, (high - low).normalized())
+	B.bake(flight)
 	# Smooth ramp under the feet, so the character does not snag on each step.
 	var hw := 5.5
 	var a := Vector3(-hw, Layout.NEAR_TOP, Layout.STAIR_Z0 + 0.2)
@@ -163,6 +191,10 @@ func _gong() -> void:
 
 
 func _on_struck(where: Vector3) -> void:
+	for node: Node in get_tree().get_nodes_in_group("swinging"):
+		var hanging := node as RigidBody3D
+		if hanging.global_position.distance_to(where) < 1.8:
+			hanging.apply_central_impulse((hanging.global_position - player.global_position).normalized() * 3.5)
 	if where.distance_to(gong.global_position + Vector3(0, 1.4, 0)) > 2.2:
 		return
 	sound.gong.play()
@@ -186,6 +218,8 @@ func start() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
+		sound.music.stream_paused = not sound.music.stream_paused
 	var clicked: bool = event is InputEventMouseButton and event.pressed
 	if (state == State.TITLE or state == State.PAUSED) and (event.is_action_pressed("start") or clicked):
 		start()
@@ -206,6 +240,9 @@ func _physics_process(delta: float) -> void:
 	player.camera_yaw = 0.0 if player.autopilot else rig.yaw
 	var p := player.global_position
 	_update_wind(delta, p)
+	RenderingServer.global_shader_parameter_set("player_pos", p)
+	RenderingServer.global_shader_parameter_set("wind_gust", bridge.sway)
+	Lantern.gust = bridge.sway * _wind_dir
 	if p.y < Layout.NEAR_TOP - 16.0:
 		falls += 1
 		player.respawn(checkpoint)

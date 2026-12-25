@@ -1,33 +1,19 @@
+// Golden-hour sky: warm haze, broad sun halo and lit cloud banks.
 shader_type sky;
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-			mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(vec2 p) {
-	float v = 0.0, a = 0.5;
-	for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
-	return v;
-}
-
+#include "res://shaders/noise.gdshaderinc"
 void sky() {
 	float up = clamp(EYEDIR.y, 0.0, 1.0);
-	vec3 horizon = vec3(0.94, 0.43, 0.27);
-	vec3 dusk = vec3(0.48, 0.34, 0.43);
-	vec3 zenith = vec3(0.15, 0.20, 0.34);
-	vec3 col = mix(horizon, dusk, smoothstep(0.015, 0.34, up));
-	col = mix(col, zenith, smoothstep(0.34, 0.96, up));
-	float horizon_glow = exp(-abs(EYEDIR.y) * 9.0);
-	col = mix(col, vec3(1.0, 0.53, 0.34), horizon_glow * 0.24);
-	vec2 uv = EYEDIR.xz / (EYEDIR.y + 0.22);
-	float cloud = smoothstep(0.43, 0.78, fbm(uv * vec2(0.9, 2.0) + TIME * 0.004));
-	col = mix(col, vec3(0.98, 0.66, 0.49), cloud * smoothstep(0.01, 0.34, EYEDIR.y) * 0.38);
-	if (LIGHT0_ENABLED) {
-		float sun = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
-		col += LIGHT0_COLOR * (pow(sun, 10.0) * 0.24 + pow(sun, 520.0) * 1.8);
-	}
+	float s = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
+	vec3 col = mix(vec3(0.98, 0.56, 0.21), vec3(0.93, 0.57, 0.31), smoothstep(0.02, 0.15, up));
+	col = mix(col, vec3(0.52, 0.42, 0.48), smoothstep(0.12, 0.40, up));
+	col = mix(col, vec3(0.12, 0.22, 0.43), smoothstep(0.36, 0.92, up));
+	col += vec3(1.0, 0.66, 0.24) * (pow(s, 3.0) * 0.26 + pow(s, 24.0) * 0.42);
+	vec2 uv = EYEDIR.xz / (up + 0.12);
+	float broad = fbm(uv * vec2(0.7, 1.7));
+	float fine = fbm(uv * vec2(2.2, 5.5));
+	float c = smoothstep(0.42, 0.70, broad * 0.72 + fine * 0.36);
+	vec3 cloud = mix(vec3(0.56, 0.32, 0.34), vec3(1.35, 0.90, 0.42), clamp(pow(s, 1.5) + (fine - 0.5) * 0.9, 0.0, 1.0));
+	col = mix(col, cloud, c * smoothstep(0.02, 0.15, up) * (1.0 - smoothstep(0.6, 0.95, up)) * 0.85);
+	col += vec3(1.0, 0.9, 0.7) * smoothstep(0.9994, 0.9997, s) * 4.0;
 	COLOR = col;
 }

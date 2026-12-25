@@ -5,26 +5,26 @@ gorge, climbs the temple stairway and strikes the gong.
 
 ## Run it
 
-1. Open with Godot 4.4 or newer (standard build; headless checks passed with Godot 4.8).
-2. Terrain3D is optional. Without it, the project uses its procedural fallback terrain.
-3. Press **F5**. If Godot 4.8 offers to migrate this Godot 4.4 project, enable **Back Up Project
-   First** before accepting.
+1. Open with Godot 4.8 (standard build). This version was tested with 4.8 only.
+2. Let the first import finish, then press **F5**.
 
-Without the addon the game still runs, using the procedural ground shader, and prints a warning.
 The level is built by code when the game starts, so the editor viewport looks empty.
-Expect a pause of several seconds on start while the terrain is generated.
 
-## Environment and supplied assets
+## The environment
 
-The runtime level uses a warm evening sky, low-angle sunlight, layered gorge mist, procedural
-grass detail, blossom groves, distant karst spires, Chinese-style pagodas and a temple. A flock
-of animated birds and synthesized chirps add movement and ambience.
+Golden-hour light over karst peaks, layered mountain ranges, a lake with islets and banks of
+drifting mist. Wind moves the grass, pines and blossom trees, and the grass parts around the player.
+From the start, follow the side stepping stones east to the **lake lookout**, composed after the
+supplied key art. The temple is modelled in code after the supplied photographs. Paper lanterns at
+the gates and temple are physics pendulums that swing in gusts and when struck. An original
+pentatonic loop (synthesised guzheng and dizi) plays throughout.
 
-The supplied blossom model is instanced without editing its source. The large supplied karst
-model is preserved in its original archive; the separate working GLB in `assets/models/` has
-reduced geometry and texture dimensions for background use. Asset sources, hashes, integration
-details and unverified rights are recorded in `assets/manifests/asset_manifest.csv`. Creator and
-licence details were not available for some supplied files; commercial-use rights are not verified.
+Supplied assets used: the karst spire and cherry blossom models, the blossom card and bark maps,
+and the grass, rock and plank textures. Sources and licence status are listed in
+`assets/manifests/asset_manifest.csv`. Commercial-use rights are not verified.
+
+Terrain3D is no longer used. The source-art folders carry a `.gdignore` file and Blender import is
+switched off, so Godot does not import them.
 
 ## Controls
 
@@ -36,28 +36,30 @@ licence details were not available for some supplied files; commercial-use right
 | Punch / kick | F or left click / G | X / Y |
 | Walk | Shift | - |
 | Pause / restart | Esc / R | Back / - |
+| Music on / off | M | - |
 
 ## Validation
-
-The Godot 4.8 headless import and end-to-end gameplay checks pass with:
 
     godot --headless --path . --import
     godot --headless --path . --script res://tests/test_runner.gd
 
 The test drives the character across both gaps to the gong and checks the environment assets,
-bird animation and synthesized chirp. The running environment was also visually reviewed at the
-bridge approach and temple landing; the evening sky, mist, grass, landmark layering, waterfalls
-and blossom groves render as intended, with the animated flock visible against the skyline.
-The Terrain3D calls in `scripts/terrain_builder.gd` are the part most sensitive to the addon version.
+instanced grass, lantern physics, music loop, flock and chirp. Visuals were reviewed from renders
+on a software (CPU) renderer. Frame rate has not been measured on a GPU: the heaviest views draw
+about 1,800 calls and 4 million triangles, shadow passes included.
 
 ## Where to change things
 
 | Want to change | File |
 |---|---|
-| Valley, cliffs, gap and rail positions | `scripts/layout.gd` |
-| Ground textures and painting | `scripts/terrain_builder.gd` |
-| Pillars, waterfalls, trees, mist | `scripts/scenery.gd` |
-| Temples and pagodas | `scripts/architecture.gd` |
+| Valley, cliffs, lake, gap and rail positions | `scripts/layout.gd` |
+| Ground painting and collision | `scripts/terrain_builder.gd`, `shaders/terrain.gdshader` |
+| Peaks, waterfalls, mist, water | `scripts/scenery.gd` |
+| Trees, grass, flowers, rocks, lookout, far ranges | `scripts/nature.gd` |
+| Temple, pagodas, gates | `scripts/architecture.gd` |
+| Swinging lanterns | `scripts/hanging_lantern.gd` |
+| Light, fog, colour grade | `_environment()` in `scripts/game.gd` |
+| Music | `tools/make_music.py` |
+| Derived textures and leaf cards | `tools/make_textures.py`, then `tools/set_import_options.py` |
 | Character look and animation | `scripts/martial_artist.gd` |
 | Movement and jump feel | `scripts/player.gd` |
-| Light and fog | `_environment()` in `scripts/game.gd` |

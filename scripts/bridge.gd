@@ -58,7 +58,7 @@ func _build_planks() -> void:
 	while z > -Layout.BRIDGE_END:
 		if not in_any(z, Layout.GAPS):
 			var plank := B.box(self, Vector3(Layout.BRIDGE_WIDTH + rng.randf_range(0.0, 0.3), 0.12, 0.42),
-					Vector3(0, Layout.deck_y(z) - 0.06, z), B.mat(woods[rng.randi() % woods.size()]))
+					Vector3(0, Layout.deck_y(z) - 0.06, z), B.surface("wood_diff", woods[rng.randi() % woods.size()].lightened(0.4), 0.8, 0.45))
 			var slope := Layout.deck_y(z - 0.25) - Layout.deck_y(z + 0.25)
 			plank.rotation = Vector3(atan(slope / 0.5), rng.randf_range(-0.04, 0.04), 0)
 			plank.set_meta("base_y", plank.position.y)
@@ -67,6 +67,8 @@ func _build_planks() -> void:
 
 
 func _build_ropes() -> void:
+	var ropes := Node3D.new()   # static, so merged into a single mesh
+	add_child(ropes)
 	var rope := B.mat(Color("8a7350"), 1.0)
 	var hw := Layout.BRIDGE_WIDTH * 0.5 + 0.1
 	var z := Layout.BRIDGE_END
@@ -77,26 +79,36 @@ func _build_ropes() -> void:
 		var open := in_any(mid, Layout.OPEN_RAILS)
 		for side: float in [-1.0, 1.0]:
 			var x := side * hw
-			B.bar(self, Vector3(x, Layout.deck_y(z) - 0.18, z), Vector3(x, Layout.deck_y(z2) - 0.18, z2), 0.08, rope)
+			B.bar(ropes, Vector3(x, Layout.deck_y(z) - 0.18, z), Vector3(x, Layout.deck_y(z2) - 0.18, z2), 0.08, rope)
 			if open:
 				continue
-			B.bar(self, Vector3(x, Layout.deck_y(z) + 1.1, z), Vector3(x, Layout.deck_y(z2) + 1.1, z2), 0.06, rope)
-			B.bar(self, Vector3(x, Layout.deck_y(z) - 0.1, z), Vector3(x, Layout.deck_y(z) + 1.1, z), 0.03, rope)
+			B.bar(ropes, Vector3(x, Layout.deck_y(z) + 1.1, z), Vector3(x, Layout.deck_y(z2) + 1.1, z2), 0.06, rope)
+			B.bar(ropes, Vector3(x, Layout.deck_y(z) - 0.1, z), Vector3(x, Layout.deck_y(z) + 1.1, z), 0.03, rope)
 			# Invisible wall wherever a handrail survives.
 			var wall := BoxShape3D.new()
 			wall.size = Vector3(0.15, 4.0, step)
 			B.solid(self, wall, Vector3(side * (hw + 0.1), Layout.deck_y(mid) + 1.9, mid)).collision_layer = 2
 		z = z2
+	B.bake(ropes)
 
 
 func _build_anchors() -> void:
-	var wood := B.mat(Color("3b2a1d"))
+	var posts := Node3D.new()
+	add_child(posts)
+	var wood := B.surface("wood_diff", Color(0.55, 0.36, 0.26), 0.8, 1.1)
 	var rope := B.mat(Color("8a7350"), 1.0)
+	var stone := B.stone(Color(0.8, 0.78, 0.68), 0.35, 0.2, 0.8)
 	for end: float in [Layout.BRIDGE_END, -Layout.BRIDGE_END]:
 		for side: float in [-1.0, 1.0]:
 			var post := Vector3(side * 1.75, Layout.NEAR_TOP, end + 0.6 * signf(end))
-			B.cyl(self, 0.22, 2.4, post + Vector3(0, 0.9, 0), wood)
-			B.bar(self, post + Vector3(0, 2.0, 0), post + Vector3(side * 0.8, -0.2, 4.0 * signf(end)), 0.06, rope)
+			B.box(posts, Vector3(0.62, 0.3, 0.62), post + Vector3(0, 0.1, 0), stone)
+			B.cyl(posts, 0.21, 2.3, post + Vector3(0, 1.2, 0), wood, 0.17)
+			B.cyl(posts, 0.25, 0.14, post + Vector3(0, 2.4, 0), wood)   # carved head
+			B.cyl(posts, 0.17, 0.2, post + Vector3(0, 2.57, 0), wood, 0.05)
+			for wrap in 5:   # rope lashed round the post
+				B.cyl(posts, 0.215, 0.055, post + Vector3(0, 1.72 + wrap * 0.075, 0), rope)
+			B.bar(posts, post + Vector3(0, 2.0, 0), post + Vector3(side * 0.8, -0.2, 4.0 * signf(end)), 0.06, rope)
+	B.bake(posts)
 
 
 func _process(delta: float) -> void:

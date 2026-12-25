@@ -4,6 +4,7 @@ extends RefCounted
 const B := preload("res://scripts/build.gd")
 const A := preload("res://scripts/architecture.gd")
 const Layout := preload("res://scripts/layout.gd")
+const N := preload("res://scripts/nature.gd")
 const CHERRY_BLOSSOMS := preload("res://cherry_blossom_trees.glb")
 const KARST_SPIRES := preload("res://assets/models/wudang_karst_spires_optimized.glb")
 const KARST_BASE_Y := -0.92
@@ -12,11 +13,17 @@ const KARST_BASE_Y := -0.92
 const PILLARS: Array = [
 	[-88, -40, 13, 92], [-72, -112, 9, 84], [-118, -135, 20, 116], [-40, -175, 11, 98],
 	[0, -195, 24, 122], [30, -188, 13, 134], [68, -150, 8, 96], [96, -96, 17, 108],
-	[86, -22, 12, 88], [-102, 30, 16, 104], [112, 46, 19, 112], [-66, 92, 11, 82],
+	[86, -22, 12, 88], [-102, 30, 16, 104], [150, 132, 19, 112], [-66, 92, 11, 82],
 	[58, 104, 9, 74], [-160, -60, 22, 132], [158, -40, 24, 126], [-140, 110, 18, 100],
 	[140, -160, 14, 138], [-78, -200, 10, 126], [62, -215, 16, 150], [-190, -150, 26, 160],
 	[76, 8, 5, 46], [-58, -8, 4, 34],
 ]
+
+
+# x, gorge side (+1 near bank, -1 far bank), width
+const FALLS: Array = [[-34.0, 1.0, 7.0], [-17.0, -1.0, 4.0], [22.0, -1.0, 8.0], [40.0, 1.0, 5.0]]
+
+static var _rush: AudioStreamWAV
 
 
 static func build(world: Node3D) -> void:
@@ -24,7 +31,18 @@ static func build(world: Node3D) -> void:
 	_pillars(world)
 	_water(world, n)
 	_buildings(world, n)
-	_trees(world, n)
+	N.trees(world, n)
+	N.grass(world, n)
+	N.flowers(world, n)
+	N.boulders(world, n)
+	N.cliffs(world, n, FALLS)
+	N.flagstones(world, n)
+	N.lanterns(world, n)
+	N.lookout(world, n)
+	N.ridges(world)
+	N.petals(world)
+	_blossom_groves(world, n)
+	_karst_backdrop(world, n)
 	_mist(world)
 	_banners(world)
 	_birds(world)
@@ -43,27 +61,29 @@ static func _noise_tex(freq: float, normal := false) -> NoiseTexture2D:
 
 
 static func pillar_mesh(radius: float, h: float, rng: RandomNumberGenerator) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var noise := FastNoiseLite.new()
+	noise.seed = rng.randi()
+	noise.frequency = 1.0
+	noise.fractal_octaves = 4
 	var rings: Array = []
-	const SIDES := 22
-	const RINGS := 18
-	var phase := rng.randf() * TAU
-	var columns := PackedFloat32Array()
-	for s in SIDES:
-		columns.append(rng.randf_range(0.72, 1.18))  # vertical buttresses
+	const SIDES := 64
+	const RINGS := 56
 	for r in RINGS:
 		var t := float(r) / (RINGS - 1)
-		var taper := 1.15 - 0.35 * t + 0.14 * sin(t * 9.0 + phase)
-		if r == RINGS - 1:
-			taper *= 0.6
+		var taper := 1.18 - 0.38 * t + 0.16 * noise.get_noise_2d(t * 7.0, 3.0)
+		if t > 0.9:
+			taper *= 1.0 - pow((t - 0.9) * 10.0, 2.0) * 0.65
 		var ring := PackedVector3Array()
 		for s in SIDES:
 			var a := TAU * s / SIDES
-			var k := radius * taper * columns[s] * rng.randf_range(0.9, 1.1)
-			var y := h * t + (rng.randf_range(-1.0, 1.0) if r < RINGS - 1 else 0.0)
-			ring.append(Vector3(cos(a) * k, y, sin(a) * k))
+			var d := Vector3(cos(a), 0, sin(a))
+			var flute := 1.0 - absf(noise.get_noise_3d(d.x * 2.6, t * 1.2, d.z * 2.6)) * 0.9  # deep vertical clefts
+			var ledge := noise.get_noise_3d(d.x * 1.2, t * 9.0, d.z * 1.2) * 0.3
+			var k := radius * taper * (0.72 + 0.34 * flute + ledge)
+			ring.append(d * k + Vector3(0, h * t + noise.get_noise_3d(d.x * 4.0, t * 20.0, d.z * 4.0) * 2.0, 0))
 		rings.append(ring)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	B.loft(st, rings, true)
 	st.generate_normals()
 	return st.commit()
@@ -72,26 +92,30 @@ static func pillar_mesh(radius: float, h: float, rng: RandomNumberGenerator) -> 
 static func _pillars(world: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 88
-	var rock := B.shader_mat("res://shaders/rock.gdshader")
-	var leaves := B.mat(Color("2c4a2a"), 0.95)
+	var rock := B.stone(Color(0.64, 0.66, 0.58), 0.92, 0.9, 0.07)
+	var tuft_mesh := N.shrub(304, Color(0.9, 0.95, 0.8), true)
+	var pine_mesh := N.pine(104, Color(0.85, 0.95, 0.8), true)
 	for p: Array in PILLARS:
+		var tufts: Array = []   # one group per peak, so off-screen peaks cost nothing
+		var pines: Array = []
 		var x: float = p[0]
 		var z: float = p[1]
 		var r: float = p[2]
 		var top: float = p[3]
-		var h := top + 6.0
-		B.node(world, pillar_mesh(r, h, rng), rock, Vector3(x, -6.0, z))
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in 16:  # crown of vegetation plus tufts clinging to the sides
+		B.node(world, pillar_mesh(r, top + 6.0, rng), rock, Vector3(x, -6.0, z))
+		for i in 90:  # shrubs on the crown and clinging to ledges
 			var a := rng.randf() * TAU
-			var crown := i < 10
-			var dist := rng.randf() * r * 0.6 if crown else r * 0.95
-			var y := top + rng.randf_range(-1.0, 2.0) if crown else rng.randf_range(top * 0.35, top * 0.9)
-			var s := r * rng.randf_range(0.22, 0.42) * (1.0 if crown else 0.55)
-			B.blob(st, Vector3(x + cos(a) * dist, y, z + sin(a) * dist), Vector3(s, s * 0.6, s), rng)
-		st.generate_normals()
-		B.node(world, st.commit(), leaves)
+			var crown := i < 36
+			var y := top - rng.randf_range(0.5, 4.0) if crown else rng.randf_range(top * 0.3, top * 0.9)
+			var dist := rng.randf() * r * 0.55 if crown else r * (1.08 - 0.3 * y / top)
+			var s := r * rng.randf_range(0.12, 0.26) * (1.0 if crown else 0.7)
+			tufts.append(Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * s), Vector3(x + cos(a) * dist, y - s * 0.4, z + sin(a) * dist)))
+		for i in 7:
+			var a := rng.randf() * TAU
+			pines.append(Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)),
+					Vector3(x + cos(a) * r * 0.4, top - 2.0, z + sin(a) * r * 0.4)))
+		N.scatter(world, tuft_mesh, tufts, "", false)
+		N.scatter(world, pine_mesh, pines, "", false)
 
 
 static func _fall(world: Node3D, top: Vector3, width: float, drop: float, yaw: float, material: Material) -> void:
@@ -115,8 +139,8 @@ static func _spray(world: Node3D, pos: Vector3, width: float) -> void:
 	puff.initial_velocity_max = 2.5
 	puff.gravity = Vector3(0, -0.4, 0)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(1, 1, 1, 0.55))
-	grad.set_color(1, Color(1, 1, 1, 0.0))
+	grad.set_color(0, Color(0.9, 0.87, 0.82, 0.3))
+	grad.set_color(1, Color(0.9, 0.87, 0.82, 0.0))
 	puff.color_ramp = grad
 	var soft := GradientTexture2D.new()
 	soft.fill = GradientTexture2D.FILL_RADIAL
@@ -145,8 +169,11 @@ static func _spray(world: Node3D, pos: Vector3, width: float) -> void:
 static func _cliff_fall(world: Node3D, n: FastNoiseLite, x: float, side: float, width: float, material: Material) -> void:
 	var points := PackedVector3Array()
 	var dist := 36.0
+	var lip := Layout.height(x, side * 40.0, n) - 1.2
 	while dist > 14.0:
 		var y := Layout.height(x, side * dist, n)
+		if y > lip and points.size() > 0:
+			points.remove_at(points.size() - 1)   # still on the flat: the fall starts at the edge
 		points.append(Vector3(x, maxf(y + 0.7, Layout.RIVER_Y), side * (dist - 0.6)))
 		if y < Layout.RIVER_Y:
 			break
@@ -157,7 +184,7 @@ static func _cliff_fall(world: Node3D, n: FastNoiseLite, x: float, side: float, 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var run := 0.0
-	var half := Vector3(width * 0.5, 0, 0)
+	var half := Vector3(width * 0.4, 0, 0)
 	for i in points.size() - 1:
 		var p := points[i]
 		var q := points[i + 1]
@@ -171,15 +198,53 @@ static func _cliff_fall(world: Node3D, n: FastNoiseLite, x: float, side: float, 
 	B.node(world, st.commit(), material)
 	var foot := points[points.size() - 1]
 	_spray(world, foot + Vector3(0, 1.0, 0), width)
+	_falls_sound(world, foot + Vector3(0, 12.0, 0))
+
+
+static func _falls_sound(world: Node3D, pos: Vector3) -> void:
+	if _rush == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		const RATE := 22050
+		var count := RATE * 3
+		var fade := RATE / 4
+		var raw := PackedFloat32Array()
+		raw.resize(count + fade)
+		var low := 0.0
+		for i in raw.size():
+			low += (rng.randf_range(-1.0, 1.0) - low) * 0.22
+			raw[i] = low
+		var bytes := PackedByteArray()
+		bytes.resize(count * 2)
+		for i in count:
+			var v := raw[i]
+			if i < fade:  # cross-fade the tail into the head so the loop has no click
+				v = lerpf(raw[count + i], raw[i], float(i) / fade)
+			bytes.encode_s16(i * 2, int(clampf(v * 1.4, -1.0, 1.0) * 30000.0))
+		_rush = AudioStreamWAV.new()
+		_rush.format = AudioStreamWAV.FORMAT_16_BITS
+		_rush.mix_rate = RATE
+		_rush.data = bytes
+		_rush.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		_rush.loop_end = count
+	var player := AudioStreamPlayer3D.new()
+	player.stream = _rush
+	player.position = pos
+	player.unit_size = 7.0
+	player.max_distance = 75.0
+	player.volume_db = -9.0
+	player.bus = &"Ambience"
+	player.autoplay = true
+	world.add_child(player)
 
 
 static func _water(world: Node3D, n: FastNoiseLite) -> void:
 	var river := PlaneMesh.new()
-	river.size = Vector2(Layout.HALF * 2, 70)
+	river.size = Vector2(880, 880)  # lakes fill the low valleys and run out to the far ranges
 	B.node(world, river, B.shader_mat("res://shaders/water.gdshader", {"ripples": _noise_tex(0.03, true)}), Vector3(0, Layout.RIVER_Y, 0))
 
 	var fall := B.shader_mat("res://shaders/waterfall.gdshader", {"streaks": _noise_tex(0.05)})
-	for spec: Array in [[-34.0, 1.0, 7.0], [-17.0, -1.0, 4.0], [22.0, -1.0, 8.0], [40.0, 1.0, 5.0]]:
+	for spec: Array in FALLS:
 		_cliff_fall(world, n, spec[0], spec[1], spec[2], fall)
 	# Distant falls off the great pillars.
 	_fall(world, Vector3(-6, 104, -168), 5.0, 82.0, 0.0, fall)
@@ -188,7 +253,7 @@ static func _water(world: Node3D, n: FastNoiseLite) -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var rock := B.shader_mat("res://shaders/rock.gdshader")
+	var rock := B.stone(Color(0.75, 0.75, 0.7), 0.3, 0.2, 0.3)
 	for i in 40:
 		var x := rng.randf_range(-90.0, 90.0)
 		var z := rng.randf_range(-20.0, 20.0)
@@ -218,143 +283,6 @@ static func _buildings(world: Node3D, n: FastNoiseLite) -> void:
 	A.pagoda(world, Vector3(68, 96, -150), 3, 6.0, A.ORANGE, false)
 
 
-static func tree_mesh(leaf: Color, rng: RandomNumberGenerator, blossom := false) -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: Array = []
-	for r in 5:  # a leaning, twisted trunk
-		var ring := PackedVector3Array()
-		var t := r / 4.0
-		var off := Vector3(sin(t * 3.0) * 0.5, t * 4.0, t * 0.4)
-		for s in 6:
-			var a := TAU * s / 6.0
-			ring.append(off + Vector3(cos(a), 0, sin(a)) * lerpf(0.32, 0.1, t))
-		rings.append(ring)
-	B.loft(st, rings, true)
-	st.generate_normals()
-	st.commit(mesh)
-	mesh.surface_set_material(0, B.mat(Color("3d2c20")))
-
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in (7 if blossom else 5):  # flat cloud-like pads, as on a mountain pine
-		var c := Vector3(rng.randf_range(-1.8, 1.8), rng.randf_range(2.8, 5.0), rng.randf_range(-1.6, 1.6))
-		var s := rng.randf_range(0.9, 1.7)
-		B.blob(st, c, Vector3(s, s * 0.38, s), rng, 0.3)
-	st.generate_normals()
-	st.commit(mesh)
-	mesh.surface_set_material(1, B.mat(leaf, 0.95))
-	return mesh
-
-
-static func _scatter(world: Node3D, mesh: Mesh, xforms: Array[Transform3D]) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
-	for i in xforms.size():
-		mm.set_instance_transform(i, xforms[i])
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	world.add_child(node)
-
-
-static func _trees(world: Node3D, n: FastNoiseLite) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 21
-	var green: Array[Transform3D] = []
-	var dark: Array[Transform3D] = []
-	var red: Array[Transform3D] = []
-	var tries := 0
-	while green.size() + dark.size() < 2200 and tries < 20000:
-		tries += 1
-		var x := rng.randf_range(-170.0, 170.0)
-		var z := rng.randf_range(-170.0, 170.0)
-		if absf(x) < 8.0 and absf(z) < 130.0:
-			continue  # keep the route and bridge clear
-		if absf(x) < 27.0 and z < -104.0 and z > -132.0:
-			continue  # temple terrace
-		var h := Layout.height(x, z, n)
-		var steep := absf(Layout.height(x + 1.5, z, n) - h) + absf(Layout.height(x, z + 1.5, n) - h)
-		if h < 3.5 or steep > 2.2:
-			continue
-		var s := rng.randf_range(0.6, 1.5)
-		var t := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, h - 0.3, z))
-		var near_route := absf(x) < 30.0 and absf(z) < 100.0
-		if near_route and rng.randf() < 0.22:
-			red.append(t)
-		elif rng.randf() < 0.5:
-			green.append(t)
-		else:
-			dark.append(t)
-	_scatter(world, tree_mesh(Color("3f6a38"), rng), green)
-	_scatter(world, tree_mesh(Color("24402b"), rng), dark)
-	_scatter(world, tree_mesh(Color("b4525f"), rng, true), red)
-	_grass(world, n, rng)
-	_blossom_groves(world, n)
-	_karst_backdrop(world, n)
-
-
-static func _grass_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for blade in 5:
-		var angle := TAU * blade / 5.0 + rng.randf_range(-0.35, 0.35)
-		var direction := Vector3(cos(angle), 0.0, sin(angle))
-		var side := Vector3(-direction.z, 0.0, direction.x) * rng.randf_range(0.025, 0.05)
-		var height := rng.randf_range(0.22, 0.52)
-		var tip := direction * rng.randf_range(0.04, 0.18) + Vector3(0.0, height, 0.0)
-		var green := Color("3d662e").lerp(Color("6d8537"), rng.randf_range(0.0, 0.25))
-		st.set_color(green)
-		st.add_vertex(-side)
-		st.add_vertex(side)
-		st.add_vertex(tip)
-	st.generate_normals()
-	var mesh := st.commit()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.95
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.surface_set_material(0, material)
-	return mesh
-
-
-static func _grass(world: Node3D, n: FastNoiseLite, rng: RandomNumberGenerator) -> void:
-	var transforms: Array[Transform3D] = []
-	var colors: Array[Color] = []
-	var tries := 0
-	while transforms.size() < 24000 and tries < 90000:
-		tries += 1
-		var x := rng.randf_range(-130.0, 130.0)
-		var z := rng.randf_range(-140.0, 100.0)
-		if absf(x) < 7.0 and z > -112.0 and z < 60.0:
-			continue
-		if absf(x) < 30.0 and z > -132.0 and z < -104.0:
-			continue
-		var height := Layout.height(x, z, n)
-		var slope := absf(Layout.height(x + 1.5, z, n) - height) + absf(Layout.height(x, z + 1.5, n) - height)
-		if height < 22.0 or slope > 2.0:
-			continue
-		var scale := rng.randf_range(0.72, 1.2)
-		transforms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale), Vector3(x, height - 0.04, z)))
-		colors.append(Color(rng.randf_range(0.52, 0.68), rng.randf_range(0.95, 1.05), rng.randf_range(0.72, 0.88), 1.0))
-
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = _grass_mesh(rng)
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-		mm.set_instance_color(i, colors[i])
-	var grass := MultiMeshInstance3D.new()
-	grass.name = "MountainGrass"
-	grass.multimesh = mm
-	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(grass)
-
-
 static func _blossom_groves(world: Node3D, n: FastNoiseLite) -> void:
 	var locations: Array = [
 		[-55.0, -10.0, 0.085, 0.25],
@@ -375,6 +303,7 @@ static func _blossom_groves(world: Node3D, n: FastNoiseLite) -> void:
 		var model := CHERRY_BLOSSOMS.instantiate() as Node3D
 		grove.add_child(model)
 		_tint_blossom_materials(model)
+		_disable_shadows(model)   # off the route; their shadows cost far more than they show
 
 
 static func _tint_blossom_materials(node: Node) -> void:
@@ -417,26 +346,41 @@ static func _karst_backdrop(world: Node3D, n: FastNoiseLite) -> void:
 		var mountain := KARST_SPIRES.instantiate() as Node3D
 		holder.add_child(mountain)
 		_disable_shadows(mountain)
+		for part: MeshInstance3D in mountain.find_children("*", "MeshInstance3D", true, false):
+			for surface in part.mesh.get_surface_count():
+				var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
+				if source != null:  # weathered, warmer stone so it sits with the procedural peaks
+					var toned := source.duplicate() as StandardMaterial3D
+					toned.albedo_color = Color(0.62, 0.62, 0.5)
+					toned.emission_enabled = false   # the export glows with its own texture
+					part.set_surface_override_material(surface, toned)
 
 
 static func _mist(world: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9
 	var mist := B.shader_mat("res://shaders/mist.gdshader", {
-		"wisps": _noise_tex(0.015),
-		"tint": Vector3(0.68, 0.66, 0.77),
-		"density": 0.48,
+		"tint": Color(0.90, 0.76, 0.66),
+		"density": 0.6,
 	})
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
-	for i in 115:
-		var far := i >= 42
-		var pos := Vector3(rng.randf_range(-170, 170), rng.randf_range(3, 18), rng.randf_range(-28, 28))
-		if far:
-			pos = Vector3(rng.randf_range(-220, 220), rng.randf_range(12, 56), rng.randf_range(-235, -90))
+	for i in 220:
+		var pos := Vector3(rng.randf_range(-170, 55), rng.randf_range(9, 27), rng.randf_range(-30, 30))  # gorge
+		if i >= 80:
+			pos = Vector3(rng.randf_range(-230, 230), rng.randf_range(10, 52), rng.randf_range(-245, -140))  # among the peaks
+		if i >= 130 and i < 170:  # side valleys
+			pos = Vector3(-rng.randf_range(75, 200), rng.randf_range(12, 34), rng.randf_range(-140, 150))
+			if i % 2 == 0:  # east side only north of the lake, which stays open
+				pos = Vector3(rng.randf_range(75, 200), pos.y, rng.randf_range(-170, -55))
+		if i >= 210:  # low banks drifting over the eastern lake
+			pos = Vector3(rng.randf_range(190, 330), rng.randf_range(7, 12), rng.randf_range(-40, 140))
+		elif i >= 170:  # cloud sea wrapping the feet and waists of the great pillars
+			var p: Array = PILLARS[i % 20]
+			pos = Vector3(p[0] + rng.randf_range(-14, 14), rng.randf_range(18, 50), p[1] + p[2] + rng.randf_range(0, 10))
 		var mi := B.node(world, quad, mist, pos)
-		var w := rng.randf_range(28, 74)
-		mi.scale = Vector3(w, w * 0.4, 1)
+		var w := rng.randf_range(30, 80)
+		mi.scale = Vector3(w, w * 0.34, 1)   # flat, layered banks
 		mi.extra_cull_margin = w
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -461,10 +405,14 @@ static func ribbon(length: float, width: float) -> ArrayMesh:
 
 
 static func _banners(world: Node3D) -> void:
-	var silk := B.shader_mat("res://shaders/cloth.gdshader")
+	var silk := B.shader_mat("res://shaders/cloth.gdshader", {"trim": 1.0, "tint": Color(0.55, 0.05, 0.04)})
+	var gilt := B.mat(Color("9a742a"), 0.35, 0.8)
 	for p: Vector3 in [Vector3(-7, Layout.NEAR_TOP, 34), Vector3(7, Layout.NEAR_TOP, -36), Vector3(-8, Layout.TEMPLE_TOP, -90)]:
 		B.cyl(world, 0.12, 9.0, p + Vector3(0, 4.0, 0), B.mat(A.WOOD))
-		B.node(world, ribbon(6.0, 0.9), silk, p + Vector3(0, 8.1, 0))
+		B.node(world, ribbon(6.0, 1.15), silk, p + Vector3(0, 8.0, 0))
+		B.sphere(world, 0.2, p + Vector3(0, 8.75, 0), gilt)
+		B.cyl(world, 0.08, 0.4, p + Vector3(0, 9.05, 0), gilt, 0.0)
+		B.cyl(world, 0.3, 0.45, p + Vector3(0, 0.15, 0), B.stone())
 
 
 static func _birds(world: Node3D) -> void:

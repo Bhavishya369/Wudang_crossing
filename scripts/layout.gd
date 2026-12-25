@@ -5,7 +5,7 @@ extends RefCounted
 const HALF := 256               # terrain spans -HALF..HALF metres on X and Z
 const NEAR_TOP := 40.0          # start cliff and bridge ends
 const TEMPLE_TOP := 56.0        # temple terrace
-const RIVER_Y := 1.2
+const RIVER_Y := 6.0
 const BRIDGE_END := 30.0        # bridge runs from z = +30 to -30, where the cliff tops begin
 const BRIDGE_SAG := 3.0
 const BRIDGE_WIDTH := 3.0
@@ -45,7 +45,11 @@ static func height(x: float, z: float, n: FastNoiseLite) -> float:
 	top += rough * 5.0 * smoothstep(12.0, 30.0, ax)
 	# Beyond the two mesas the land falls into forested side valleys.
 	var side := smoothstep(52.0, 72.0, ax + rough * 18.0)
-	top = lerpf(top, 14.0 + n.get_noise_2d(x * 0.7, z * 0.7 + 90.0) * 22.0, side)
+	top = lerpf(top, 12.0 + n.get_noise_2d(x * 0.7, z * 0.7 + 90.0) * 22.0, side)
+
+	# Eastern lake basin with islets: the view from the lookout ledge.
+	var basin := smoothstep(51.0, 59.0, x + rough * 6.0) * smoothstep(-22.0, 6.0, z) * (1.0 - smoothstep(96.0, 128.0, z))
+	top = lerpf(top, 1.0 + n.get_noise_2d(x * 1.3 + 200.0, z * 1.3) * 17.0, basin)
 
 	var floor_y := lerpf(-1.5, 4.0, smoothstep(8.0, 22.0, absf(z + n.get_noise_2d(x, 0.0) * 8.0)))
 	floor_y += rough * 1.5
@@ -53,8 +57,10 @@ static func height(x: float, z: float, n: FastNoiseLite) -> float:
 
 	# Ring of distant mountains closing the horizon.
 	var far := smoothstep(150.0, 240.0, Vector2(x, z).length())
-	var peak := absf(n.get_noise_2d(x * 1.6 - 300.0, z * 1.6))
-	h += far * (20.0 + peak * 130.0) * (smoothstep(12.0, 70.0, absf(z)) * 0.8 + 0.2)
+	var peak := absf(n.get_noise_2d(x * 0.8 - 300.0, z * 0.8))
+	# Leave the eastern horizon open for the lake and the far ranges.
+	far *= 1.0 - smoothstep(70.0, 120.0, x) * smoothstep(-70.0, -20.0, z) * (1.0 - smoothstep(120.0, 175.0, z))
+	h += far * (5.0 + peak * 34.0) * (smoothstep(12.0, 70.0, absf(z)) * 0.8 + 0.2)
 
 	# Keep the terrain just under the stone stairway.
 	if ax <= 5.5 and z < STAIR_Z0 - 0.5 and z > STAIR_Z1 + 0.5:

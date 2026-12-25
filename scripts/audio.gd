@@ -3,6 +3,7 @@ extends Node
 
 const RATE := 22050
 
+var music: AudioStreamPlayer
 var wind: AudioStreamPlayer
 var gong: AudioStreamPlayer
 var bird_chirp: AudioStreamPlayer
@@ -10,10 +11,34 @@ var _bird_timer: Timer
 var _bird_rng := RandomNumberGenerator.new()
 
 
+# Music, ambience and effects each get a bus so they can be mixed and muted apart.
+static func ensure_buses() -> void:
+	for bus: String in ["Music", "Ambience", "SFX"]:
+		if AudioServer.get_bus_index(bus) >= 0:
+			continue
+		AudioServer.add_bus()
+		var index := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(index, bus)
+		if bus == "SFX":  # valley echo for the gong and bird calls
+			var echo := AudioEffectReverb.new()
+			echo.room_size = 0.85
+			echo.wet = 0.22
+			echo.dry = 0.95
+			AudioServer.add_bus_effect(index, echo)
+
+
 func _ready() -> void:
+	var song: AudioStreamOggVorbis = load("res://assets/audio/wudang_mist.ogg")
+	song.loop = true
+	music = _player(song, -9.0)
+	music.bus = &"Music"
+	music.play()
 	wind = _player(_wind_stream(), -18.0)
 	gong = _player(_gong_stream(), -4.0)
 	bird_chirp = _player(_bird_chirp_stream(), -14.0)
+	wind.bus = &"Ambience"
+	gong.bus = &"SFX"
+	bird_chirp.bus = &"SFX"
 	wind.play()
 	_bird_rng.randomize()
 	_bird_timer = Timer.new()

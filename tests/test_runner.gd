@@ -33,8 +33,21 @@ func _run() -> void:
 	_check(environments.size() == 1 and (environments[0] as WorldEnvironment).environment.fog_enabled,
 			"mountain atmosphere enables distance fog")
 	_check(game.find_child("KarstMountainBackdrop", true, false) != null, "optimized karst asset loads into the skyline")
-	var grass := game.find_child("MountainGrass", true, false) as MultiMeshInstance3D
-	_check(grass != null and grass.multimesh.instance_count >= 20000, "terrain has dense instanced grass cover")
+	var grass := game.find_child("MountainGrass", true, false)
+	var clumps := 0
+	for tile: MultiMeshInstance3D in grass.get_children():
+		clumps += tile.multimesh.instance_count
+	_check(clumps >= 20000, "terrain has dense instanced grass cover")
+	var lanterns := get_nodes_in_group("swinging")
+	_check(lanterns.size() == 8, "paper lanterns hang from the gates and temple")
+	var hung := lanterns[0] as RigidBody3D
+	var rest := hung.global_position
+	hung.apply_central_impulse(Vector3(3, 0, 0))
+	for i in 20:
+		await physics_frame
+	_check(hung.global_position.distance_to(rest) > 0.1 and hung.global_position.distance_to(rest) < 1.7,
+			"a struck lantern swings on its cord")
+	_check(game.sound.music.playing and (game.sound.music.stream as AudioStreamOggVorbis).loop, "music loops")
 	_check(game.find_children("CherryBlossomGrove*", "Node3D", true, false).size() == 3,
 			"supplied blossom groves frame the route")
 	var flock := game.find_child("Flock", true, false)
