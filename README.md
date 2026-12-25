@@ -63,3 +63,9 @@ about 1,800 calls and 4 million triangles, shadow passes included.
 | Derived textures and leaf cards | `tools/make_textures.py`, then `tools/set_import_options.py` |
 | Character look and animation | `scripts/martial_artist.gd` |
 | Movement and jump feel | `scripts/player.gd` |
+
+## Character credit
+
+"Zhou Lihui Handsome man in Hanfu" by HOU YAN, CC BY 4.0,
+https://sketchfab.com/3d-models/zhou-lihui-handsome-man-in-hanfu-7d9cf13e036e45a09cc97e49f12a3f0b
+(modified: re-posed, rigged, robe and sleeves replaced).

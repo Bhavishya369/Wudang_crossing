@@ -83,6 +83,7 @@ func _physics_process(delta: float) -> void:
 		elif _air_jumps > 0:  # "light-body" second leap
 			velocity.y = AIR_JUMP_VELOCITY
 			_air_jumps -= 1
+			model.leap()
 
 	if (punch or kick) and _strike == "":
 		_strike = "punch" if punch else "kick"
@@ -90,7 +91,7 @@ func _physics_process(delta: float) -> void:
 		_side = 1 - _side
 	if _strike != "":
 		var before := _state_time
-		_state_time += delta / (0.28 if _strike == "punch" else 0.45)
+		_state_time += delta / float(Model.Strikes.DURATION[_strike])
 		if before < 0.5 and _state_time >= 0.5:
 			struck.emit(global_position - model.global_basis.z * 1.0 + Vector3.UP)
 		if _state_time >= 1.0:
